@@ -3,8 +3,8 @@
 ## Document status and evidence
 
 - **Status:** Current implementation baseline, with limitations called out below.
-- **Version:** 1.1.
-- **Last reviewed:** 2026-10-22.
+- **Version:** 1.5.
+- **Last reviewed:** 2026-11-12.
 - **Governance:** [Project constitution](constitution.md).
 - **Baseline:** Git HEAD `36fe1e9` plus the local .NET 10 migration and documentation
   changes from the 2026-10-22 working session. These changes were not committed
@@ -16,9 +16,10 @@ user, and deployment instructions remain in the linked guides.
 
 **Development is not production:** This specification describes the working
 `upgrade-dotnet-10` implementation. The maintainer identifies `release-mysql` as
-the branch deployed on `baileysoft.lan`. As of the remote refresh on 2026-10-22,
-that branch still targets .NET 9. The live server and its exact deployed commit,
-runtime, and deployment method have not been independently inspected.
+the branch deployed on `baileysoft.lan`. As of the 2026-10-23 fetch, that branch
+targets .NET 10 and publishes a self-contained single-file `linux-x64` build, so
+the server needs no .NET runtime installed. The live server and its exact deployed commit
+and deployment method have not been independently inspected.
 
 ## 1. Product and users
 
@@ -137,6 +138,27 @@ Do not upgrade EF or its Identity stores independently of provider compatibility
 - No application upload API or upload UI exists.
 - Docker mounts photos read-only; administrators copy/provision files separately.
 
+### Mobile text sync (deployed 2026-10-23)
+
+- `GET /api/mobile/status`, `GET /api/mobile/manifest`, and
+  `POST /api/mobile/recipes` serve read-only recipe text, author username, and
+  recommended (any-user favorite) flag to Kitchen Kiosk Mobile
+  (contract version 1). They require `X-Kiosk-Mobile-Key`, are off unless
+  `MobileSync__Enabled=true`, and fail closed with `503` when the key is missing
+  or shorter than 32 characters.
+- A process-wide manifest cache is rebuilt after API recipe create/update/delete,
+  favorite add/remove, category add/delete, and user delete; direct MySQL edits
+  need a service restart. Global
+  rate/concurrency limits apply. No photo or NAS access.
+- Details: [mobile sync API guide](../Kiosk.Api/README.md#mobile-sync-apimobile).
+- The Kitchen Kiosk Mobile client first synchronized against this deployment
+  on 2026-11-12 (API 37 emulator, debug build): 478 recipes, 22 categories. Its
+  shared key is embedded in the APK (D-020). On 2026-11-12 the maintainer reported
+  the debug APK installed and working on a phone, with functional user acceptance
+  testing underway over the next few weeks. Final acceptance and signed release
+  validation remain pending; see
+  the [mobile plan](kiosk-mobile.plan.md#7-progress-and-evidence).
+
 ## 5. Hosting and configuration
 
 Required settings are `ConnectionStrings:ConnStr` and `JWT:Secret`; startup fails
@@ -152,6 +174,7 @@ if either is missing. Environment variable overrides use `__` for `:`.
 | `ASPNETCORE_URLS` | HTTP listening address |
 | `ASPNETCORE_ENVIRONMENT` | Environment, including Development-only Swagger/CORS |
 | `PathBase` | Optional reverse-proxy prefix such as `/kiosk` |
+| `MobileSync__Enabled`, `MobileSync__ApiKey` | Optional mobile sync switch and shared key (32+ characters); rate/concurrency limits are also configurable |
 
 Use ignored local environment settings or host configuration, not committed
 secrets. See [configuration details](../Kiosk.Api/README.md#configuration).
@@ -319,6 +342,14 @@ not independent runtime verification or evidence that an old defect stays fixed.
 | D-010 | 2026-09-18 | Implemented baseline | Upgrade Angular/PrimeNG to 18 with Node 22 tooling; commits `32b394c`, `29f8af9`, and merge `2bc33ea`. |
 | D-011 | 2026-10-22 | Maintainer-confirmed release designation | `release-mysql` is the branch deployed on `baileysoft.lan`; this identifies the production line, not an independently verified live commit or confirmation of a .NET 10 rollout. |
 | D-012 | 2026-10-22 | Implemented locally | Add an **API + Web** VS Code compound launch for one-step API debugging and Angular development, default-browser opening after compilation, and shared service shutdown; retain separate launch/attach entries. See `.vscode/launch.json` and the development guide. |
+| D-013 | 2026-10-22 | Accepted mobile scope; photo portion superseded by D-015 | Android 13+ app named Kitchen Kiosk (`com.baileysoft.kiosk.mobile`), both orientations with landscape-first tablet design, originally all photo thumbnails, primary acceptance on Tab S7 FE; S23+ supplies Android 16 hardware. New endpoints use development `Kiosk.Api`; maintainer reconfirms production `release-mysql` at `https://recipes.baileysoft.lan`. Desktop categories request returned HTTP 200 with verified TLS; Android trust, live commit/runtime, and mobile builds remain unverified. See [mobile execution plan](kiosk-mobile.plan.md). |
+| D-014 | 2026-10-22 | Accepted API-first order; photo dependency superseded by D-015 | Prioritize API implementation/testing and explicitly approved compatible deployment before APK/live integration. Original requirement for real live photos and synthetic photo fixtures no longer applies to text-only v1. The main path still uses the live HTTPS API rather than a separate device-facing development server. See [mobile execution plan](kiosk-mobile.plan.md). |
+| D-015 | 2026-10-22 | Maintainer-approved scope amendment; implementation pending | Text-only mobile v1: complete lightweight recipe ID/revision manifest and category catalog; download only new/changed recipe bodies, remove server-deleted recipes only on successful transactional sync. Permit authenticated lightweight availability checks on open/resume/connectivity changes, but no automatic recipe downloads. All photo display/download/cache and NAS indexing deferred. Dates alone are not a reliable cursor; revision/concurrency/access policies remain Phase 1 gates. Updated [mobile constitution](kiosk-mobile.constitution.md), [specification](kiosk-mobile.spec.md), and [plan](kiosk-mobile.plan.md); no API implementation/deployment claimed. |
+| D-016 | 2026-10-22 | Maintainer-approved sync UX refinement; implementation pending | Lightweight authenticated status returns cached collection revision; prominent Sync only for enabled/compatible available updates or first download, hidden when revisions match, with quiet status/manual checking otherwise. Commit the manifest collection revision only with successfully synchronized data; preserve revision/error feedback on failure. Phase 1 must cover write invalidation, coalesced rebuilds, direct database refresh and cache lifecycle, without per-check full scans. See [mobile constitution](kiosk-mobile.constitution.md), [specification](kiosk-mobile.spec.md), and [plan](kiosk-mobile.plan.md). |
+| D-017 | 2026-10-22 | Maintainer-approved Phase 1 contract; deployed and smoke-tested 2026-10-23 | Shared key in `X-Kiosk-Mobile-Key` plus `MobileSync__Enabled` switch, fail-closed, global rate/concurrency limits; ingredients ordered case-insensitive alphabetically; manifest cache invalidated by API writes only (direct MySQL edits need restart); single API process assumed; ~500 production recipes, 100-id body batches. SHA-256 content revisions; client validates body revisions against the manifest and restarts on mismatch. See [API guide](../Kiosk.Api/README.md#mobile-sync-apimobile) and [plan](kiosk-mobile.plan.md). |
+| D-018 | 2026-10-23 | Maintainer-required contract addition; deployed and smoke-tested 2026-10-23 | Recipe bodies include `author` (owner username only) and `recommended` (any user has favorited, matching the web thumbs-up), both covered by the recipe revision. Favorite add/remove and user delete (cascades favorites) invalidate the manifest. Mobile shows author/recommended and filters by author locally; marking favorites and other user data remain excluded. Contract stays version 1 because it was amended before its first deployment. Constitution amended to 1.3. |
+| D-019 | Recorded 2026-11-12 | Maintainer-approved mobile sync change; emulator-verified 2026-11-12 | Automatically sync available changes when the app opens on the home network, superseding the manual-only portions of D-015 and D-016. The local coordinator also checks on foreground resume and connectivity restoration. Automatic first sync, no-change recheck, and offline relaunch observed on the API 37 emulator; physical-device and release acceptance remain unverified. See the [mobile plan](kiosk-mobile.plan.md). |
+| D-020 | 2026-11-12 | Maintainer-confirmed; implemented and emulator-verified | Embed the limited-scope `MobileSync__ApiKey` value in the APK at build time from Git-ignored `Kiosk.Mobile/src/assets/mobile-connection.json`. The key is extractable and is not app attestation. If an administrator revokes or rotates it, devices keep last-good data and need a rebuilt APK. An in-app replacement-key prompt is deferred to a later phase. No administrator, JWT, or database secret is embedded. See the [mobile README](../Kiosk.Mobile/README.md#android-sync-configuration) and [mobile specification](kiosk-mobile.spec.md). |
 
 ## 9. Validation record and known gaps
 
@@ -369,6 +400,9 @@ Known limitations and follow-up candidates, not approved implementation tasks:
 - The maintainer reports an existing production deployment from `release-mysql`.
   Its exact deployed commit, runtime, deployment method, and operational checks
   remain unrecorded; do not equate the local .NET 10 baseline with that deployment.
+- Mobile debug builds log Capacitor HTTP request headers, including the mobile
+  sync key, to Android logcat. Release-build behavior is unverified (tracked in
+  the [mobile plan](kiosk-mobile.plan.md#7-progress-and-evidence)).
 
 ## 10. Supporting documents and future intake
 
@@ -380,10 +414,15 @@ Known limitations and follow-up candidates, not approved implementation tasks:
 | [Web guide](../Kiosk.Web/README.md) | User workflows and frontend instructions |
 | [Docker quickstart](../quickstart.md) | Container operations and acceptance checks |
 | [Copilot instructions](../.github/copilot-instructions.md) | Startup reading guidance for supported clients |
+| [Mobile constitution](kiosk-mobile.constitution.md) | First-release companion-app product boundaries; not implemented functionality |
+| [Mobile specification](kiosk-mobile.spec.md) | Mobile feature/acceptance checklist; implementation in progress |
+| [Mobile execution plan](kiosk-mobile.plan.md) | Phased Pop!_OS/VS Code setup, confirmed Android 13+ scope and LAN decisions, build/release gates, progress evidence (emulator sync verified; phone debug installation reported and functional UAT in progress) |
+| [Mobile README](../Kiosk.Mobile/README.md) | Mobile build, key provisioning, emulator CA setup, and current implementation status |
 | [Repository branches](https://github.com/nealbailey/kitchen-kiosk/branches) | Historical branch context; reviewed refs and migration milestones are recorded in section 8 |
 
-No additional weekend notes were supplied when this baseline was established.
-Add reviewed notes to this index as they arrive; mark drafts/proposals clearly
+Mobile notes were reviewed for planning on 2026-10-22; their proposed endpoint and
+offline app are not part of the implemented baseline. Add reviewed notes to this
+index as they arrive; mark drafts/proposals clearly
 and incorporate accepted changes using the constitution's intake process.
 
 ### Specification revision record
@@ -392,3 +431,7 @@ and incorporate accepted changes using the constitution's intake process.
 | --- | --- | --- |
 | 1.0 | 2026-10-22 | Established the implementation baseline and .NET 10 session validation record. |
 | 1.1 | 2026-10-22 | Incorporated maintainer-provided branch progression and production designation; verified remote ancestry and historical framework/database/UI milestones; separated local development from deployed release status. |
+| 1.2 | 2026-10-22 | Indexed reviewed mobile product notes and the phased execution plan; kept planned mobile functionality distinct from the implemented baseline. |
+| 1.3 | 2026-10-22 | Recorded the locally implemented, undeployed mobile text-sync endpoints, settings, and decision D-017. |
+| 1.4 | 2026-10-23 | Added mobile author/recommended fields (D-018) and corrected `release-mysql` to .NET 10 self-contained. |
+| 1.5 | 2026-11-12 | Recorded APK-embedded mobile key with deferred re-key prompt (D-020), first live emulator sync (D-019 status), and the debug-log key exposure gap. Mobile server state and status messages moved into a header notification bell, plus a manual refresh button limited to 5 attempts per 30 minutes; the first mobile release is locked to portrait and uses a fork-and-knife launcher icon and matching splash (details in the [mobile plan](kiosk-mobile.plan.md#7-progress-and-evidence)). |
